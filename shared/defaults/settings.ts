@@ -200,6 +200,9 @@ export const defaultSystemConfig: SystemConfig = {
     taskbarLyric: {
       visible: false,
     },
+    ambiance: {
+      visible: false,
+    },
   },
   plugins: defaultPluginsConfig,
   // 仅保存用户覆盖项
