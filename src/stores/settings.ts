@@ -280,6 +280,9 @@ export const useSettingsStore = defineStore(
     /** 任务栏歌词窗口是否打开；由主进程广播 */
     const isTaskbarLyricOpen = ref(false);
 
+    /** 副屏氛围屏窗口是否打开；由主进程广播 */
+    const isAmbianceOpen = ref(false);
+
     /**
      * 对齐主进程快照，保留内容相同的响应式字段
      * @param target - 当前的配置镜像
@@ -380,6 +383,14 @@ export const useSettingsStore = defineStore(
       window.api.window.onTaskbarLyricVisibilityChange((open) => {
         isTaskbarLyricOpen.value = open;
       }),
+      // 订阅副屏氛围屏窗口开关状态
+      window.api.window.onAmbianceVisibilityChange((open) => {
+        isAmbianceOpen.value = open;
+      }),
+      // 订阅副屏氛围屏配置变化
+      window.api.window.onAmbianceConfigChange((next) => {
+        Object.assign(system.ambiance, next as object);
+      }),
     ];
 
     onScopeDispose(() => {
@@ -404,6 +415,12 @@ export const useSettingsStore = defineStore(
       .isTaskbarLyricOpen()
       .then((open) => {
         isTaskbarLyricOpen.value = open;
+      })
+      .catch(() => {});
+    window.api.window
+      .isAmbianceOpen()
+      .then((open) => {
+        isAmbianceOpen.value = open;
       })
       .catch(() => {});
 
@@ -461,6 +478,7 @@ export const useSettingsStore = defineStore(
       isDesktopLyricOpen,
       isDynamicIslandOpen,
       isTaskbarLyricOpen,
+      isAmbianceOpen,
       syncSystem,
       setSystem,
       resetSystem,
