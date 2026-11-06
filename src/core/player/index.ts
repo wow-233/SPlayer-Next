@@ -53,6 +53,8 @@ import {
   switchRoomTrack,
   nextRoomTrack,
   pushRoomTracks,
+  roomPlaybackFailed,
+  resumeRoomPlayback,
 } from "@/services/listenTogether";
 import i18n from "@/i18n";
 
@@ -124,6 +126,10 @@ const SKIP_ON_ERROR_DELAY_MS = 1000;
  * @param autoPlay - 跳曲后是否自动播放
  */
 const skipOnFailure = async (myToken: number, autoPlay = true): Promise<void> => {
+  if (togetherRoom.value.inRoom) {
+    await roomPlaybackFailed();
+    return;
+  }
   consecutiveFailures++;
   if (
     consecutiveFailures >= MAX_CONSECUTIVE_FAILURES ||
@@ -140,7 +146,9 @@ const skipOnFailure = async (myToken: number, autoPlay = true): Promise<void> =>
     return;
   }
   setTimeout(() => {
-    if (myToken === trackToken) nextTrack(playRequested ?? autoPlay);
+    if (myToken !== trackToken) return;
+    if (togetherRoom.value.inRoom) void roomPlaybackFailed();
+    else nextTrack(playRequested ?? autoPlay);
   }, SKIP_ON_ERROR_DELAY_MS);
 };
 
@@ -575,6 +583,10 @@ export const recoverFromSourceFailure = async (
   failure: Omit<PlaybackFailure, "generation"> & { generation?: number },
   restart = false,
 ): Promise<boolean> => {
+  if (togetherRoom.value.inRoom) {
+    await roomPlaybackFailed();
+    return false;
+  }
   const track = useMediaStore().track;
   const status = useStatusStore();
   if (!track || stoppedByUser) return false;
@@ -627,6 +639,10 @@ export const recoverFromSourceFailure = async (
 
 /** 恢复播放 */
 export const play = async (): Promise<void> => {
+  if (togetherRoom.value.inRoom) {
+    await resumeRoomPlayback();
+    return;
+  }
   const status = useStatusStore();
   const revision = ++intentRevision;
   playRequested = true;
@@ -1136,6 +1152,7 @@ export const trySmartTransition = async (
     !status.isPlaying ||
     status.trackLoading ||
     status.fmMode ||
+    togetherRoom.value.inRoom ||
     status.repeatMode === "one" ||
     status.abLoop.enable ||
     autoClose.shouldStopAfterCurrentTrack()
