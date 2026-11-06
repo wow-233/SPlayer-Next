@@ -17,6 +17,7 @@ interface MainMessages {
   unlockDesktopLyric: string;
   openDynamicIsland: string;
   closeDynamicIsland: string;
+  islandClickThrough: string;
   openTaskbarLyric: string;
   closeTaskbarLyric: string;
   loginNetease: string;
@@ -43,6 +44,7 @@ const messages: Record<LocaleCode, MainMessages> = {
     unlockDesktopLyric: "解锁桌面歌词",
     openDynamicIsland: "开启灵动岛",
     closeDynamicIsland: "关闭灵动岛",
+    islandClickThrough: "灵动岛穿透（锁定）",
     openTaskbarLyric: "开启任务栏歌词",
     closeTaskbarLyric: "关闭任务栏歌词",
     loginNetease: "登录 NCM",
@@ -67,6 +69,7 @@ const messages: Record<LocaleCode, MainMessages> = {
     unlockDesktopLyric: "Unlock Desktop Lyric",
     openDynamicIsland: "Open Dynamic Island",
     closeDynamicIsland: "Close Dynamic Island",
+    islandClickThrough: "Island Click-through (Lock)",
     openTaskbarLyric: "Open Taskbar Lyric",
     closeTaskbarLyric: "Close Taskbar Lyric",
     loginNetease: "Log in to NCM",
