@@ -135,7 +135,7 @@ describe("在线歌曲暂停后地址失效恢复", () => {
     const invokeMenu = vi.fn().mockResolvedValue({ ok: true });
     Object.assign(window.api, { plugins: { invokeMenu } });
 
-    await events.handleEvent({ type: "sourceError" });
+    await events.handleEvent(sourceFailure);
 
     expect(invokeMenu).toHaveBeenCalledExactlyOnceWith({
       pluginId: "splayer.netease-together",

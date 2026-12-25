@@ -31,9 +31,12 @@ beforeEach(() => {
         onDesktopLyricVisibilityChange: vi.fn(() => () => {}),
         onDynamicIslandVisibilityChange: vi.fn(() => () => {}),
         onTaskbarLyricVisibilityChange: vi.fn(() => () => {}),
+        onAmbianceVisibilityChange: vi.fn(() => () => {}),
+        onAmbianceConfigChange: vi.fn(() => () => {}),
         isDesktopLyricOpen: vi.fn(async () => false),
         isDynamicIslandOpen: vi.fn(async () => false),
         isTaskbarLyricOpen: vi.fn(async () => false),
+        isAmbianceOpen: vi.fn(async () => false),
       },
     },
   });
