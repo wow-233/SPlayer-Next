@@ -1,9 +1,18 @@
 /** 官方多人一起听的共享房间状态。播放器和房间页都从这里读取。 */
-import { shallowRef, toRaw } from "vue";
+import { computed, shallowRef, toRaw } from "vue";
+import type { PluginInfo } from "@shared/types/plugin";
 import type { Track } from "@shared/types/player";
 import { toast } from "@/composables/useToast";
 
 export const TOGETHER_PLUGIN_ID = "splayer.netease-together";
+
+/** 只有就绪且获准调用菜单的插件才能查询房间状态 */
+export const getTogetherPluginState = (plugins: PluginInfo[]) => {
+  const info = plugins.find((item) => item.manifest.id === TOGETHER_PLUGIN_ID);
+  if (!info) return "missing";
+  if (!info.enabled) return "disabled";
+  return info.status.state === "ready" && info.permissions?.ui ? "ready" : "notReady";
+};
 
 export interface RoomSong {
   songId: string;
@@ -46,36 +55,14 @@ const emptyRoom = (): TogetherRoom => ({
 export const togetherRoom = shallowRef<TogetherRoom>(emptyRoom());
 export const roomError = shallowRef("");
 let pollHandle: ReturnType<typeof setInterval> | undefined;
-let refreshing = false;
+let refreshingRevision: number | undefined;
 let switching = false;
 let roomRevision = 0;
 let roomSession = 0;
 
-/**
- * 计算房间快照指纹：所有会影响 UI 的字段都参与比较，
- * 轮询无变化时不替换引用，避免全量触发响应式更新。
- * @param data - 归一化后的房间快照
- * @returns 稳定的状态指纹字符串
- */
-const roomFingerprint = (data: TogetherRoom): string => {
-  const memberKey = data.members.map((m) => m.userId).join(",");
-  const queueKey = data.queue
-    .map((s) => `${s.songId}:${s.songBizId ?? ""}:${s.pinCount ?? 0}:${s.pinned ? 1 : 0}`)
-    .join(",");
-  const playedKey = data.played.map((s) => s.songId).join(",");
-  return [
-    data.inRoom ? 1 : 0,
-    data.roomId,
-    data.inviterId,
-    data.currentSongId,
-    data.memberCount,
-    data.paused ? 1 : 0,
-    data.syncError,
-    memberKey,
-    queueKey,
-    playedKey,
-  ].join("|");
-};
+/** 歌曲详情和成员资料可能稍后补齐，只有同步时间不影响显示 */
+const roomContent = (room: TogetherRoom) => JSON.stringify({ ...room, lastSyncedAt: 0 });
+const currentContent = computed(() => roomContent(togetherRoom.value));
 
 /**
  * 应用插件返回的房间快照；与当前状态一致时保持原引用
@@ -97,19 +84,19 @@ const applyRoom = (value: unknown): void => {
     queue: Array.isArray(data.queue) ? data.queue : [],
     played: Array.isArray(data.played) ? data.played : [],
   };
-  // lastSyncedAt 是时间戳不参与 UI；指纹一致则保留原引用，跳过响应式更新
-  if (roomFingerprint(togetherRoom.value) === roomFingerprint(next)) {
+  roomError.value = next.syncError;
+  if (currentContent.value === roomContent(next)) {
+    togetherRoom.value.lastSyncedAt = next.lastSyncedAt;
     return;
   }
   togetherRoom.value = next;
-  roomError.value = next.syncError;
 };
 
 /** 读取房间状态，丢弃操作完成前发出的旧查询 */
 export const refreshTogetherRoom = async (): Promise<void> => {
-  if (refreshing) return;
-  refreshing = true;
   const revision = roomRevision;
+  if (refreshingRevision === revision) return;
+  refreshingRevision = revision;
   try {
     const result = await window.api.plugins.invokeMenu({
       pluginId: TOGETHER_PLUGIN_ID,
@@ -117,7 +104,6 @@ export const refreshTogetherRoom = async (): Promise<void> => {
     });
     if (revision !== roomRevision) return;
     if (result.ok) {
-      roomError.value = "";
       applyRoom(result.data);
     } else {
       roomError.value = result.error || "一起听插件未就绪";
@@ -126,7 +112,7 @@ export const refreshTogetherRoom = async (): Promise<void> => {
     if (revision !== roomRevision) return;
     roomError.value = error instanceof Error ? error.message : "一起听插件未就绪";
   } finally {
-    refreshing = false;
+    if (refreshingRevision === revision) refreshingRevision = undefined;
   }
 };
 
@@ -143,6 +129,8 @@ export const stopTogetherRoom = (): void => {
   pollHandle = undefined;
   roomSession += 1;
   roomRevision += 1;
+  togetherRoom.value = emptyRoom();
+  roomError.value = "";
 };
 
 /**

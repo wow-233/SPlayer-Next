@@ -16,6 +16,27 @@ beforeEach(() => {
   vi.resetModules();
 });
 
+it("同一首歌补齐详情后刷新房间，插件停用时清空接管状态", async () => {
+  const data = { inRoom: true, roomId: "one", syncError: "等待同步", queue: [{ songId: "1" }] };
+  const detailed = { ...data, queue: [{ songId: "1", track: { id: "1", title: "新标题" } }] };
+  const invokeMenu = vi
+    .fn()
+    .mockResolvedValueOnce({ ok: true, data })
+    .mockResolvedValue({ ok: true, data: detailed });
+  Object.defineProperty(window, "api", { configurable: true, value: { plugins: { invokeMenu } } });
+  const room = await import("./listenTogether");
+  await room.refreshTogetherRoom();
+  await room.refreshTogetherRoom();
+  const snapshot = room.togetherRoom.value;
+  expect(snapshot.queue[0].track?.title).toBe("新标题");
+  await room.refreshTogetherRoom();
+  expect(room.togetherRoom.value).toBe(snapshot);
+  expect(room.roomError.value).toBe("等待同步");
+  room.stopTogetherRoom();
+  expect(room.togetherRoom.value.inRoom).toBe(false);
+  expect(room.roomError.value).toBe("");
+});
+
 it("退出房间后忽略先前推歌返回的旧快照", async () => {
   const request = deferred<unknown>();
   Object.defineProperty(window, "api", {

@@ -12,7 +12,12 @@ import {
   playerTransitionActive,
   cancelPlayerTransition,
 } from "@/services/playerTransition";
-import { startTogetherRoom, stopTogetherRoom } from "@/services/listenTogether";
+import { usePluginsStore } from "@/stores/plugins";
+import {
+  getTogetherPluginState,
+  startTogetherRoom,
+  stopTogetherRoom,
+} from "@/services/listenTogether";
 
 const route = useRoute();
 const router = useRouter();
@@ -23,8 +28,16 @@ const { sidebarCollapsed } = useResponsiveLayout();
 // 接入 orpheus 协议唤起与外部音频文件播放
 useOrpheusProtocol();
 useExternalFileHandler();
-onMounted(startTogetherRoom);
-onBeforeUnmount(stopTogetherRoom);
+const plugins = usePluginsStore();
+watch(
+  () => getTogetherPluginState(plugins.list) === "ready",
+  (ready, _, onCleanup) => {
+    if (!ready) return;
+    startTogetherRoom();
+    onCleanup(stopTogetherRoom);
+  },
+  { immediate: true },
+);
 
 /** 有歌曲信息时显示播放栏 */
 const showPlayerBar = computed(() => !!useMediaStore().track);

@@ -88,6 +88,25 @@ describe("下一曲真实预载", () => {
     preloader.disposeNextTrackPreload();
   });
 
+  it("一起听预载房间待播首曲，跳过正在播放的队首", async () => {
+    const { togetherRoom } = await import("./listenTogether");
+    const { scheduleNextTrackPreload } = await import("./nextTrackPreloader");
+    const current = { id: "current", source: "netease" } as Track;
+    const next = { id: "room-next", source: "netease" } as Track;
+    togetherRoom.value = {
+      ...togetherRoom.value,
+      inRoom: true,
+      currentSongId: current.id,
+      queue: [
+        { songId: current.id, track: current },
+        { songId: next.id, track: next },
+      ],
+    };
+    scheduleNextTrackPreload();
+    await flushPromises();
+    expect(mocks.resolve).toHaveBeenCalledExactlyOnceWith(next, { silent: true });
+  });
+
   it("已下载歌曲直接准备原生预载槽位", async () => {
     mocks.resolve.mockResolvedValueOnce({
       source: "C:/downloads/next.flac",

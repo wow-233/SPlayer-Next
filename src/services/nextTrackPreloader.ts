@@ -208,9 +208,15 @@ export const finishPreparedTransition = (id: string, rejected?: NextTrackPreload
   scheduleNextTrackPreload();
 };
 
-/**
- * 调度下一首预载任务
- */
+/** 插件队列首项是正在播放的歌曲，切换过程中等待队列与当前曲目一致 */
+const nextRoomCandidate = computed(() => {
+  const { inRoom, currentSongId, queue } = togetherRoom.value;
+  if (!inRoom || queue[0]?.songId !== currentSongId) return null;
+  const next = queue[1]?.track;
+  return next?.source === "netease" ? next : null;
+});
+
+/** 调度下一首预载任务 */
 export const scheduleNextTrackPreload = (): void => {
   if (transitionPreparedId) return;
   const settings = useSettingsStore();
@@ -230,13 +236,8 @@ export const scheduleNextTrackPreload = (): void => {
     invalidateNextTrackPreload();
     return;
   }
-  const candidateResult = togetherRoom.value.inRoom
-    ? // 一起听房间：预载房间待播首曲（仅网易云），本地队列顺序不作数；
-      // 房间派发同曲时 loadTrack 命中槽位即时起播，派发异曲则作废重载
-      (() => {
-        const roomNext = togetherRoom.value.queue[0]?.track;
-        return roomNext && roomNext.source === "netease" ? { track: roomNext, index: 0 } : null;
-      })()
+  const candidateTrack = togetherRoom.value.inRoom
+    ? nextRoomCandidate.value
     : getNextTrackCandidate({
         playIndex: status.playIndex,
         queue: queue.queue.value,
@@ -244,14 +245,13 @@ export const scheduleNextTrackPreload = (): void => {
         skipKeywordsSongs: settings.preset.skipKeywordsSongs,
         skipTrackKeywords: settings.preset.skipTrackKeywords,
         shuffleMode: status.shuffleMode,
-      });
+      })?.track;
 
-  if (!candidateResult) {
+  if (!candidateTrack) {
     invalidateNextTrackPreload();
     return;
   }
 
-  const candidateTrack = candidateResult.track;
   if (
     candidateTrack.source !== "local" &&
     (!settings.system.cache.songCache.enabled || !settings.system.cache.songCache.cacheStreaming)
@@ -369,7 +369,7 @@ export const installNextTrackPreloadWatchers = (): void => {
       status.shuffleMode,
       // 一起听房间队列变化（派歌/置顶）需要重调预载候选
       togetherRoom.value.inRoom,
-      togetherRoom.value.queue[0]?.track?.id ?? "",
+      nextRoomCandidate.value?.id ?? "",
       settings.preset.skipKeywordsSongs,
       settings.preset.skipTrackKeywords.join(","),
       queue.queue.value,

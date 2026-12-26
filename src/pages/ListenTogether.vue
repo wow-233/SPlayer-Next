@@ -12,6 +12,7 @@ import { useCopyText } from "@/composables/useCopyText";
 import { toast } from "@/composables/useToast";
 import {
   TOGETHER_PLUGIN_ID,
+  getTogetherPluginState,
   togetherRoom,
   roomError,
   refreshTogetherRoom,
@@ -30,13 +31,7 @@ const { show: showSettings } = useSettingsDialog();
 /** 插件下载页（一般用户从这里获取插件包） */
 const PLUGIN_RELEASE_URL = "https://github.com/wow-233/splayer-netease-together/releases/latest";
 
-/** 一起听插件可用性：missing 未安装 / disabled 已停用 / notReady 未就绪 / ready 可用 */
-const pluginState = computed<"missing" | "disabled" | "notReady" | "ready">(() => {
-  const info = pluginsStore.list.find((item) => item.manifest.id === TOGETHER_PLUGIN_ID);
-  if (!info) return "missing";
-  if (!info.enabled) return "disabled";
-  return info.status.state === "ready" ? "ready" : "notReady";
-});
+const pluginState = computed(() => getTogetherPluginState(pluginsStore.list));
 
 const enablePlugin = async (): Promise<void> => {
   if (pending.has("enable")) return;
@@ -227,7 +222,7 @@ const roomTrack = (song: RoomSong): Track =>
   };
 
 onMounted(() => {
-  void refreshTogetherRoom();
+  if (pluginState.value === "ready") void refreshTogetherRoom();
   // 拉取插件列表并等待一起听插件的首次状态上报，用于未安装引导
   if (!pluginsStore.loaded) void pluginsStore.load(TOGETHER_PLUGIN_ID);
 });
@@ -562,7 +557,7 @@ onBeforeUnmount(() => {
             插件已安装但处于停用状态，启用后即可创建或加入房间。
           </template>
           <template v-else>
-            插件已安装但未就绪，请在插件详情中确认已授予 netease 权限，或停用后重新启用。
+            插件已安装但未就绪，请在插件详情中确认已授予 ui 和 netease 权限，或停用后重新启用。
           </template>
         </p>
         <div class="mt-6 flex flex-wrap items-center justify-center gap-2">
