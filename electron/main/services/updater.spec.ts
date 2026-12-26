@@ -11,6 +11,8 @@ const mocks = vi.hoisted(() => ({
   portable: false,
   appx: false,
   check: vi.fn(),
+  setProxy: vi.fn(),
+  proxy: { protocol: "off", host: "127.0.0.1", port: 7890 },
   download: vi.fn(),
   install: vi.fn(),
   feed: vi.fn(),
@@ -42,13 +44,20 @@ vi.mock("@main/utils/config", () => ({
   },
 }));
 vi.mock("@main/store", () => ({
-  store: { get: (key: string) => (key === "update.channel" ? mocks.channel : mocks.autoCheck) },
+  store: {
+    get: (key: string) => {
+      if (key === "system.networkProxy") return mocks.proxy;
+      if (key === "update.channel") return mocks.channel;
+      return mocks.autoCheck;
+    },
+  },
 }));
 vi.mock("@main/utils/broadcast", () => ({ sendToMain: mocks.send }));
 vi.mock("@main/utils/logger", () => ({ updaterLog: { error: vi.fn() } }));
 vi.mock("electron-updater", () => ({
   default: {
     autoUpdater: Object.assign(new EventEmitter(), {
+      netSession: { setProxy: mocks.setProxy },
       checkForUpdates: mocks.check,
       downloadUpdate: mocks.download,
       quitAndInstall: mocks.install,
@@ -99,6 +108,7 @@ describe.each(["win32", "linux"])("统一更新任务（%s）", (platform) => {
       appx: false,
     });
     mocks.check.mockReset().mockResolvedValue(available);
+    mocks.proxy.protocol = "off";
     mocks.download.mockReset().mockResolvedValue([]);
     mocks.install.mockReset();
   });
@@ -109,6 +119,34 @@ describe.each(["win32", "linux"])("统一更新任务（%s）", (platform) => {
       Object.defineProperty(process, "platform", platformDescriptor);
       vi.unstubAllEnvs();
     }
+  });
+
+  it("夜建清单返回 502 后仅切换更新会话重试，仍使用自用仓库", async () => {
+    mocks.channel = "nightly";
+    mocks.check.mockRejectedValueOnce(Object.assign(new Error("Bad gateway"), { statusCode: 502 }));
+    const service = await import("./updater");
+    service.initUpdater();
+    service.checkForUpdates(true);
+    await flushPromises();
+    expect(mocks.feed).toHaveBeenCalledWith({
+      provider: "generic",
+      url: "https://github.com/wow-233/SPlayer-Next/releases/download/nightly",
+    });
+    expect(mocks.setProxy).toHaveBeenCalledExactlyOnceWith({ mode: "system" });
+    expect(mocks.check).toHaveBeenCalledTimes(2);
+    expect(service.getUpdateState().phase).toBe("available");
+  });
+
+  it("用户已配置手动代理时 502 不切换代理", async () => {
+    mocks.proxy.protocol = "http";
+    mocks.check.mockRejectedValueOnce(Object.assign(new Error("Bad gateway"), { statusCode: 502 }));
+    const service = await import("./updater");
+    service.initUpdater();
+    service.checkForUpdates(true);
+    await flushPromises();
+    expect(mocks.setProxy).not.toHaveBeenCalled();
+    expect(mocks.check).toHaveBeenCalledOnce();
+    expect(service.getUpdateState().phase).toBe("error");
   });
 
   it("nightly 安装版尊重显式 stable，且下载完成后不自动退出安装", async () => {

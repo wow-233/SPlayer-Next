@@ -5,7 +5,8 @@
  * 主进程用 Electron `net.fetch`（支持系统代理）去请求，应用超时与 URL 白名单。
  */
 
-import { net } from "electron";
+import { net, session } from "electron";
+import { requestGithubUpdate } from "@main/utils/proxy";
 import type { HostRequestOptions, HostRequestResult, MarketPlugin } from "@shared/types/plugin";
 import {
   REQUEST_DEFAULT_TIMEOUT,
@@ -33,11 +34,21 @@ export const fetchScript = async (
   if (parsed.protocol !== "https:" && !(parsed.protocol === "http:" && isLoopback)) {
     throw new Error(`protocol not allowed: ${parsed.protocol}`);
   }
-  const resp = await net.fetch(url, {
+  const options: RequestInit = {
     method: "GET",
     redirect,
     signal: AbortSignal.timeout(INSTALL_URL_TIMEOUT),
-  });
+  };
+  const github = parsed.hostname === "github.com" && parsed.pathname.includes("/releases/");
+  const ses = github ? session.fromPartition("github-plugin-releases", { cache: false }) : null;
+  const resp = ses
+    ? await requestGithubUpdate(ses, async () => {
+        const response = await ses.fetch(url, { ...options, credentials: "omit" });
+        if (response.status === 502)
+          throw Object.assign(new Error("HTTP 502"), { statusCode: 502 });
+        return response;
+      })
+    : await net.fetch(url, options);
   if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
   // Content-Length 预检（仅提示，不强信任）
   const lenHeader = resp.headers.get("content-length");

@@ -6,6 +6,7 @@ import { sendToMain } from "@main/utils/broadcast";
 import { store } from "@main/store";
 import { isDev, isMac, isPortable, isAppX } from "@main/utils/config";
 import { updaterLog } from "@main/utils/logger";
+import { requestGithubUpdate } from "@main/utils/proxy";
 import type { UpdateEvent, UpdateMeta, UpdateMode, UpdateState } from "@shared/types/update";
 import { UPDATE_CHANNELS, type UpdateChannel } from "@shared/types/settings";
 
@@ -129,7 +130,11 @@ const runCheck = (manual: boolean): void => {
   void (async () => {
     try {
       applyChannel();
-      const result = await autoUpdater.checkForUpdates();
+      const result = await requestGithubUpdate(
+        autoUpdater.netSession,
+        () => autoUpdater.checkForUpdates(),
+        () => !disposed && current.generation === generation,
+      );
       if (disposed || current.generation !== generation) return;
       if (!result) throw new Error("当前安装形式无法检查更新");
       if (result.isUpdateAvailable) {
@@ -196,7 +201,11 @@ export const downloadUpdate = (): UpdateState => {
   publish({ phase: "downloading", percent: 0, error: null });
   void (async () => {
     try {
-      await autoUpdater.downloadUpdate(current.cancel);
+      await requestGithubUpdate(
+        autoUpdater.netSession,
+        () => autoUpdater.downloadUpdate(current.cancel),
+        () => !disposed && current.generation === generation,
+      );
       if (!disposed && current.generation === generation) {
         publish({ phase: "downloaded", percent: 100 }, "downloaded", true);
       }

@@ -72,7 +72,10 @@ const flush = (config: SystemConfig): void => {
  * @returns 补全并迁移后的配置
  */
 const loadConfig = (raw: Record<string, unknown>): SystemConfig => {
-  const data = deepMerge(structuredClone(defaultSystemConfig), raw);
+  const defaults = structuredClone(defaultSystemConfig);
+  // 自用夜建的安装包只发布到 nightly，已保存的通道选择仍优先
+  if (/-nightly(?:\.|$)/.test(app.getVersion())) defaults.update.channel = "nightly";
+  const data = deepMerge(defaults, raw);
 
   let currentVersion: number = (raw[META_KEY] as number) ?? 0;
   const pending = migrations

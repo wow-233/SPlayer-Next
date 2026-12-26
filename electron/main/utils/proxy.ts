@@ -88,12 +88,46 @@ const applySessionProxy = (ses: Session): Promise<void> => {
   return ses.setProxy(url ? { mode: "fixed_servers", proxyRules: url } : { mode: "direct" });
 };
 
+// 更新器与插件下载使用独立分区，没有关联的 webContents
+const updateSessions = new Set<Session>();
+const systemFallback = new WeakSet<Session>();
+
+/**
+ * GitHub 本地转发返回 502 时，仅对更新专用会话尝试一次系统代理。
+ * 成功切换后安装包沿用同一路径，手动代理始终优先。
+ * @param ses - 独立的更新会话
+ * @param request - 读取更新清单或下载文件
+ * @param active - 更新任务是否仍有效
+ * @returns 更新请求的结果
+ */
+export const requestGithubUpdate = async <T>(
+  ses: Session,
+  request: () => Promise<T>,
+  active: () => boolean = () => true,
+): Promise<T> => {
+  updateSessions.add(ses);
+  try {
+    return await request();
+  } catch (error) {
+    const gatewayError =
+      (error as { statusCode?: number } | null)?.statusCode === 502 ||
+      (error instanceof Error && /, status 502:/.test(error.message));
+    if (!gatewayError || !active() || systemFallback.has(ses) || getNetworkProxyUrl()) throw error;
+    await ses.setProxy({ mode: "system" });
+    if (!active() || getNetworkProxyUrl()) throw error;
+    systemFallback.add(ses);
+    return request();
+  }
+};
+
 /** 将代理设置同步到所有已存在的 Chromium 会话 */
 export const applySessionsProxy = async (): Promise<void> => {
   const sessions = new Set([
     session.defaultSession,
+    ...updateSessions,
     ...webContents.getAllWebContents().map((contents) => contents.session),
   ]);
+  for (const ses of updateSessions) systemFallback.delete(ses);
   await Promise.all([...sessions].map(applySessionProxy));
 };
 
