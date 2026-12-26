@@ -29,6 +29,8 @@ const fetchAllPages = async <Item>(
 export interface NeteaseUserPlaylist extends Playlist {
   /** 服务端的收藏状态，旧缓存可能缺少 */
   subscribed?: boolean;
+  /** 网易云系统歌单类型，5 表示账号的红心歌单 */
+  specialType?: number;
 }
 
 /**
@@ -45,18 +47,19 @@ export const fetchUserPlaylists = async (uid: number): Promise<NeteaseUserPlayli
     const previousSize = playlists.size;
     for (const raw of body.playlist) {
       if (raw?.id == null) throw new Error("NCM返回的用户歌单缺少 ID");
-      const ownerId = raw.creator?.userId ?? raw.userId;
+      const ownerId = Number(raw.creator?.userId) > 0 ? raw.creator.userId : raw.userId;
       playlists.set(String(raw.id), {
         ...toPlaylist(raw),
+        specialType: raw.specialType == null ? undefined : Number(raw.specialType),
         subscribed:
-          typeof raw.subscribed === "boolean"
-            ? raw.subscribed
-            : ownerId != null
-              ? String(ownerId) !== String(uid)
+          Number(ownerId) > 0
+            ? String(ownerId) !== String(uid)
+            : typeof raw.subscribed === "boolean" || raw.subscribed === 0 || raw.subscribed === 1
+              ? Boolean(raw.subscribed)
               : undefined,
       });
     }
-    if (body.more !== true) return [...playlists.values()];
+    if (!(body.more ?? body.hasMore)) return [...playlists.values()];
     if (playlists.size === previousSize) throw new Error("NCM用户歌单分页未返回新数据");
     offset += body.playlist.length;
   }

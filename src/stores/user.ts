@@ -136,13 +136,10 @@ export const useUserStore = defineStore(
     /** 进行中的云盘拉取 */
     let cloudAbort: AbortController | null = null;
 
-    /** 「我喜欢的音乐」歌单 id */
-    const likedPlaylistId = computed<string | null>(() => createdPlaylists.value[0]?.id ?? null);
-
     /** 新数据按每张歌单归类，旧缓存仍按自建歌单数划分 */
     const playlistGroups = computed(() => {
-      const created: Playlist[] = [];
-      const subscribed: Playlist[] = [];
+      const created: NeteaseUserPlaylist[] = [];
+      const subscribed: NeteaseUserPlaylist[] = [];
       const createdCount = Math.max(1, subcount.value.createdPlaylistCount);
       for (const [index, playlist] of playlists.value.entries()) {
         const group = (playlist.subscribed ?? index >= createdCount) ? subscribed : created;
@@ -152,6 +149,26 @@ export const useUserStore = defineStore(
     });
     const createdPlaylists = computed(() => playlistGroups.value.created);
     const subscribedPlaylists = computed(() => playlistGroups.value.subscribed);
+    /** 旧缓存没有系统类型时只认明确的红心歌单名，不按位置猜测 */
+    const likedPlaylistId = computed(() => {
+      const created = createdPlaylists.value;
+      const liked = created.find((item) => item.specialType === 5);
+      if (liked) return liked.id ?? null;
+      const legacyName = `${profile.value?.nickname}喜欢的音乐`;
+      return (
+        created.find(
+          (item) =>
+            item.specialType == null && (item.name === "我喜欢的音乐" || item.name === legacyName),
+        )?.id ?? null
+      );
+    });
+    /** 侧栏、收藏页和添加歌曲对话框共用同一份可编辑歌单 */
+    const ownPlaylists = computed(() =>
+      createdPlaylists.value.filter(
+        (item): item is NeteaseUserPlaylist & { id: string } =>
+          !!item.id && item.id !== likedPlaylistId.value,
+      ),
+    );
 
     /** 是否红心 */
     const isLiked = (trackId: string): boolean => likedSongIds.value.has(trackId);
@@ -301,7 +318,12 @@ export const useUserStore = defineStore(
             accumulated.push(...batch);
           },
         });
-        if (controller.signal.aborted || likedVersion !== likedSongIdsVersion) return;
+        if (
+          controller.signal.aborted ||
+          likedVersion !== likedSongIdsVersion ||
+          likedPlaylistId.value !== playlistId
+        )
+          return;
         likedPlaylistTracks.value = accumulated;
         likedPlaylistSongIds = trackIds;
         persistLikedPlaylistCache(playlistId, accumulated);
@@ -317,24 +339,28 @@ export const useUserStore = defineStore(
      * @param force - 强制刷新曲目
      */
     const ensureLikedPlaylist = (force = false): Promise<void> => {
-      if (likedPlaylistSyncPromise) return likedPlaylistSyncPromise;
       const uid = profile.value?.userId;
       const playlistId = likedPlaylistId.value;
       if (!uid || !playlistId) return Promise.resolve();
+      if (likedPlaylistSyncPromise && currentLikedPlaylistId === playlistId)
+        return likedPlaylistSyncPromise;
       const requestId = accountVersion;
       const likedVersion = likedSongIdsVersion;
       const pending = (async () => {
         try {
           const firstVisit = currentLikedPlaylistId !== playlistId;
           if (firstVisit) {
+            likedPlaylistAbort?.abort();
             currentLikedPlaylistId = playlistId;
             likedPlaylistTracks.value = [];
             likedPlaylistSongIds = null;
             await hydrateLikedPlaylistFromCache(playlistId);
+            if (requestId !== accountVersion || likedPlaylistId.value !== playlistId) return;
           }
           const ids = await fetchLikelist(uid);
           if (
             requestId !== accountVersion ||
+            likedPlaylistId.value !== playlistId ||
             likedVersion !== likedSongIdsVersion ||
             profile.value?.userId !== uid
           )
@@ -508,9 +534,13 @@ export const useUserStore = defineStore(
       if (requestId !== playlistRequestId || version !== accountVersion) return;
       if (profile.value?.userId !== uid) return;
       if (sub) subcount.value = sub;
-      playlists.value = list;
+      // 只在读取时用计数补齐缺失的归属，之后插入或删除歌单不应改变其他歌单的分类
+      const createdCount = Math.max(1, subcount.value.createdPlaylistCount);
+      playlists.value = list.map((item, index) =>
+        item.subscribed == null ? { ...item, subscribed: index >= createdCount } : item,
+      );
       persistPlaylists(uid);
-      return list;
+      return playlists.value;
     };
 
     /**
@@ -627,13 +657,40 @@ export const useUserStore = defineStore(
     };
 
     /**
+     * 保存网易云已确认的修改，避免旧列表请求覆盖刚创建或编辑的歌单
+     * @param uid - 发起操作的账号
+     * @param version - 发起操作时的会话
+     * @param list - 修改后的完整列表
+     */
+    const applyPlaylistChange = (uid: number, version: number, list: NeteaseUserPlaylist[]) => {
+      if (accountVersion !== version || profile.value?.userId !== uid)
+        throw new Error("平台账号已变更");
+      const initialLoadPending = playlists.value.length === 0;
+      playlistRequestId++;
+      playlists.value = list;
+      subcount.value = {
+        ...subcount.value,
+        createdPlaylistCount: createdPlaylists.value.length,
+        subPlaylistCount: subscribedPlaylists.value.length,
+      };
+      persistPlaylists(uid);
+      if (initialLoadPending) void refreshPlaylists();
+    };
+
+    /**
      * 新建歌单
      * @param name - 歌单名称
      * @param privacy - 歌单隐私设置，0 为公开，10 为私密
      */
     const createPlaylist = async (name: string, privacy: 0 | 10 = 0): Promise<Playlist> => {
+      const uid = profile.value?.userId;
+      if (!uid) throw new Error("请先登录音乐平台");
+      const version = accountVersion;
       const created = await apiCreatePlaylist(name, privacy);
-      await refreshPlaylists();
+      applyPlaylistChange(uid, version, [
+        { ...created, subscribed: false, specialType: 0 },
+        ...playlists.value.filter((item) => item.id !== created.id),
+      ]);
       return created;
     };
 
@@ -642,8 +699,15 @@ export const useUserStore = defineStore(
      * @param id - 歌单 ID
      */
     const deletePlaylist = async (id: string): Promise<void> => {
+      const uid = profile.value?.userId;
+      if (!uid) throw new Error("请先登录音乐平台");
+      const version = accountVersion;
       await apiDeletePlaylist(id);
-      await refreshPlaylists();
+      applyPlaylistChange(
+        uid,
+        version,
+        playlists.value.filter((item) => item.id !== id),
+      );
     };
 
     /**
@@ -655,13 +719,26 @@ export const useUserStore = defineStore(
       id: string,
       data: { name?: string; description?: string },
     ): Promise<void> => {
+      const uid = profile.value?.userId;
+      if (!uid) throw new Error("请先登录音乐平台");
+      const version = accountVersion;
       const tasks: Promise<void>[] = [];
       if (typeof data.name === "string") tasks.push(updatePlaylistName(id, data.name));
       if (typeof data.description === "string")
         tasks.push(updatePlaylistDesc(id, data.description));
       if (tasks.length === 0) return;
-      await Promise.all(tasks);
-      await refreshPlaylists();
+      const results = await Promise.allSettled(tasks);
+      const failure = results.find((result) => result.status === "rejected");
+      if (failure) {
+        if (version === accountVersion && results.some((result) => result.status === "fulfilled"))
+          await refreshPlaylists();
+        throw failure.reason;
+      }
+      applyPlaylistChange(
+        uid,
+        version,
+        playlists.value.map((item) => (item.id === id ? { ...item, ...data } : item)),
+      );
     };
 
     /**
@@ -744,26 +821,30 @@ export const useUserStore = defineStore(
         if (!list || list.some((item) => item.id === playlist.id) !== subscribed) throw error;
         return;
       }
-      if (version !== accountVersion || profile.value?.userId !== uid)
-        throw new Error("平台账号已变更");
-      /** 在写入前发出的列表读取可能还带着旧收藏状态 */
-      playlistRequestId++;
       const remaining = playlists.value.filter((item) => item.id !== playlist.id);
-      playlists.value = subscribed ? [...remaining, { ...playlist, subscribed }] : remaining;
-      subcount.value = { ...subcount.value, subPlaylistCount: subscribedPlaylists.value.length };
-      persistPlaylists(uid);
+      applyPlaylistChange(
+        uid,
+        version,
+        subscribed ? [...remaining, { ...playlist, subscribed }] : remaining,
+      );
     };
 
     /** 收藏 / 取消收藏专辑 */
     const toggleAlbumSubscribe = async (albumId: string, subscribe: boolean): Promise<void> => {
+      const version = accountVersion;
       await subscribeAlbum(albumId, subscribe);
-      albums.value = await fetchUserAlbums();
+      if (version !== accountVersion) return;
+      const list = await fetchUserAlbums();
+      if (version === accountVersion) albums.value = list;
     };
 
     /** 收藏 / 取消收藏歌手 */
     const toggleArtistSubscribe = async (artistId: string, subscribe: boolean): Promise<void> => {
+      const version = accountVersion;
       await subscribeArtist(artistId, subscribe);
-      artists.value = await fetchUserArtists();
+      if (version !== accountVersion) return;
+      const list = await fetchUserArtists();
+      if (version === accountVersion) artists.value = list;
     };
 
     /** 同步用户内容 */
@@ -816,7 +897,8 @@ export const useUserStore = defineStore(
           await invalidateSession();
           return false;
         }
-        /** 网络失败保留缓存的 profile，不强制登出（离线可用性） */
+        // 首次启动离线时也要恢复同账号的歌单和红心，不能只显示头像
+        if (profile.value) await hydrateContentFromCache(profile.value.userId);
         return profile.value !== null;
       }
     };
@@ -853,6 +935,7 @@ export const useUserStore = defineStore(
       likedPlaylistTracks,
       likedPlaylistLoading,
       createdPlaylists,
+      ownPlaylists,
       subscribedPlaylists,
       isLiked,
       loadContent,

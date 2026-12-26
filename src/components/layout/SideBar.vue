@@ -120,7 +120,7 @@ const myPlaylistItems = computed<SMenuItem[]>(() => {
         cover: pl.cover ?? "",
         showCover,
       }))
-    : userStore.createdPlaylists.slice(1).map((pl) => ({
+    : userStore.ownPlaylists.map((pl) => ({
         key: `/collection/netease/playlist/${pl.id}`,
         label: pl.name,
         icon: markRaw(IconLucideListMusic),
@@ -305,12 +305,14 @@ const onSelect = (key: string) => {
 };
 
 /**
- * 歌单存档收敛：删除歌单或在线列表刷新后，剔除不再存在的歌单键，
- * 防止隐藏/顺序存档随时间无限累积残留
- * @param existing - 当前存在的歌单路由键集合
+ * 只清理已加载来源的歌单，避免先返回的一侧抹掉另一侧的隐藏、排序设置
+ * @param source - 已加载的歌单来源
+ * @param lists - 该来源的歌单列表
  */
-const prunePlaylistArchive = (existing: ReadonlySet<string>): void => {
-  const isStale = (key: string): boolean => key.startsWith("/collection/") && !existing.has(key);
+const prunePlaylistArchive = (source: "local" | "netease", lists: { id?: string }[]): void => {
+  const prefix = `/collection/${source}/playlist/`;
+  const existing = new Set(lists.map((pl) => prefix + pl.id));
+  const isStale = (key: string): boolean => key.startsWith(prefix) && !existing.has(key);
   const hiddenKeysNext = appearance.sidebarHiddenKeys.filter((key) => !isStale(key));
   if (hiddenKeysNext.length !== appearance.sidebarHiddenKeys.length)
     appearance.sidebarHiddenKeys = hiddenKeysNext;
@@ -328,20 +330,17 @@ const prunePlaylistArchive = (existing: ReadonlySet<string>): void => {
   }
 };
 
-// 本地歌单加载完成后即可收敛
-// 在线部分仅在已登录且列表非空时清理
 watch(
-  () => [playlistStore.playlists, userStore.isLoggedIn ? userStore.playlists : null] as const,
-  ([localLists, onlineLists]) => {
-    const existing = new Set<string>();
-    for (const pl of localLists) existing.add(`/collection/local/playlist/${pl.id}`);
-    if (onlineLists && onlineLists.length > 0) {
-      for (const pl of onlineLists) existing.add(`/collection/netease/playlist/${pl.id}`);
-    }
-    if (existing.size === 0) return;
-    prunePlaylistArchive(existing);
+  () => (playlistStore.initialized ? playlistStore.playlists : null),
+  (lists) => {
+    if (lists) prunePlaylistArchive("local", lists);
   },
-  { deep: false },
+);
+watch(
+  () => (userStore.isLoggedIn ? userStore.playlists : null),
+  (lists) => {
+    if (lists?.length) prunePlaylistArchive("netease", lists);
+  },
 );
 
 onMounted(() => {

@@ -794,6 +794,7 @@
   },
   "favorites": {
     "title": "Favorites",
+    "createdByMe": "Created by me",
     "empty": "Nothing here yet — go explore and save something you like",
     "notLogin": "Sign in to see your favorites",
     "tabs": {

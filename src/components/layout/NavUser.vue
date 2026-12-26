@@ -18,9 +18,10 @@ const popoverOpen = ref(false);
 onMounted(() => {
   void user.fetchStatus();
 });
-useEventListener(window, "focus", () => {
+const refreshOnFocus = useThrottleFn(() => {
   if (user.isLoggedIn) void user.fetchStatus();
-});
+}, 3000);
+useEventListener(window, "focus", refreshOnFocus);
 useIntervalFn(
   () => {
     if (document.visibilityState === "visible" && user.isLoggedIn) {
@@ -38,9 +39,7 @@ const stats = computed(() => [
     key: "playlist" as const,
     label: t("collection.playlist"),
     icon: markRaw(IconLucideListMusic),
-    value:
-      (user.subcount.createdPlaylistCount || 0) + (user.subcount.subPlaylistCount || 0) ||
-      user.playlists.length,
+    value: user.ownPlaylists.length + user.subscribedPlaylists.length,
   },
   {
     key: "album" as const,

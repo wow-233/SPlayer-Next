@@ -65,7 +65,9 @@ export const fetchPlaylist = async (
  */
 export const createPlaylist = async (name: string, privacy: 0 | 10 = 0): Promise<Playlist> => {
   const body = ensureOk(await neteaseApi.playlist_create({ name, privacy }));
-  return toPlaylist(body.playlist);
+  const id = body.playlist?.id ?? body.id;
+  if (id == null) throw new Error("网易云未返回新建歌单 ID");
+  return toPlaylist({ name, trackCount: 0, ...body.playlist, id });
 };
 
 /**

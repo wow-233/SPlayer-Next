@@ -38,17 +38,12 @@ const entries = computed<PickerEntry[]>(() => {
       trackCount: pl.trackCount ?? 0,
     }));
   }
-  // 跳过"我喜欢"，红心按钮负责那条路径
-  return userStore.createdPlaylists
-    .filter(
-      (pl): pl is typeof pl & { id: string } => !!pl.id && pl.id !== userStore.likedPlaylistId,
-    )
-    .map((pl) => ({
-      id: pl.id,
-      name: pl.name,
-      cover: pl.cover,
-      trackCount: pl.trackCount ?? 0,
-    }));
+  return userStore.ownPlaylists.map((pl) => ({
+    id: pl.id,
+    name: pl.name,
+    cover: pl.cover,
+    trackCount: pl.trackCount ?? 0,
+  }));
 });
 
 const createDialogOpen = ref(false);

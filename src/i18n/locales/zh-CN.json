@@ -794,6 +794,7 @@
   },
   "favorites": {
     "title": "我的收藏",
+    "createdByMe": "我创建的",
     "empty": "这里还空空如也，去发现一些喜欢的内容吧",
     "notLogin": "登录后才能查看收藏的内容",
     "tabs": {

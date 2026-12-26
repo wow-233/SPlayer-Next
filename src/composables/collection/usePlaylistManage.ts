@@ -32,9 +32,7 @@ export const usePlaylistManage = (
     if (!current || current.type !== "playlist") return false;
     if (current.source === "local") return true;
     if (current.source !== "netease") return false;
-    const isCreated = userStore.createdPlaylists.some((item) => item.id === current.id);
-    const isLiked = userStore.likedPlaylistId === current.id;
-    return isCreated && !isLiked;
+    return userStore.ownPlaylists.some((item) => item.id === current.id);
   });
 
   /** 编辑弹窗 */
@@ -64,7 +62,10 @@ export const usePlaylistManage = (
           description: description || undefined,
         });
       } else {
-        await userStore.updatePlaylist(current.id, { name: title, description });
+        const changes: { name?: string; description?: string } = {};
+        if (title !== current.title) changes.name = title;
+        if (description !== (current.description ?? "")) changes.description = description;
+        await userStore.updatePlaylist(current.id, changes);
       }
       editOpen.value = false;
       options.onEdited?.();

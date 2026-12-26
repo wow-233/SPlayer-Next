@@ -44,12 +44,19 @@ const tabs = computed(() => [
   { key: "artist" satisfies FavTab, label: t("favorites.tabs.artist") },
 ]);
 
-const playlistItems = computed<CoverItem[]>(() =>
-  user.subscribedPlaylists.map((pl) => ({
+const songCount = (count?: number) => (count == null ? "" : t("common.totalSongs", { count }));
+
+/** 先显示自己创建的歌单，收藏歌单保留平台顺序 */
+const playlistItems = computed<CoverItem[]>(() => [
+  ...user.ownPlaylists.map((pl) => ({
     ...playlistToCoverItem(pl),
-    subtitle: pl.trackCount ? t("common.totalSongs", { count: pl.trackCount }) : "",
+    subtitle: [t("favorites.createdByMe"), songCount(pl.trackCount)].filter(Boolean).join(" · "),
   })),
-);
+  ...user.subscribedPlaylists.map((pl) => ({
+    ...playlistToCoverItem(pl),
+    subtitle: songCount(pl.trackCount),
+  })),
+]);
 
 const albumItems = computed<CoverItem[]>(() => albumsToCoverItems(user.albums));
 

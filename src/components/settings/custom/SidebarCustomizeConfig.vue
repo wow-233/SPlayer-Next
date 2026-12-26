@@ -230,7 +230,7 @@ const myRows = computed(() => {
           key: `/collection/local/playlist/${pl.id}`,
           title: pl.title,
         }))
-      : userStore.createdPlaylists.slice(1).map((pl) => ({
+      : userStore.ownPlaylists.map((pl) => ({
           key: `/collection/netease/playlist/${pl.id}`,
           title: pl.name,
         }));
@@ -279,6 +279,7 @@ const removeGroup = (index: number): void => {
 };
 
 const handleConfirm = (): void => {
+  status.myPlaylistSource = mySource.value;
   settings.appearance.sidebarNavGroups = groups.value.map((group) => ({
     name: group.name.trim(),
     showName: group.showName,

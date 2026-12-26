@@ -76,9 +76,15 @@ describe("平台用户会话与喜欢列表", () => {
   it("登录状态查询业务 502 保留离线资料", async () => {
     const store = loggedInStore();
     bodies.login_status = { code: 502, msg: "服务暂时不可用" };
+    cache.getItem.mockImplementation(async (key) =>
+      key === "playlists"
+        ? { userId: 1, playlists: [{ id: "11", name: "自建", subscribed: false }], cachedAt: 0 }
+        : null,
+    );
 
     expect(await store.fetchStatus()).toBe(true);
     expect(store.profile?.userId).toBe(1);
+    expect(store.ownPlaylists.map((pl) => pl.id)).toEqual(["11"]);
     expect(clearSession).not.toHaveBeenCalled();
   });
 
@@ -133,6 +139,39 @@ describe("平台用户会话与喜欢列表", () => {
     expect(store.likedPlaylistId).toBe("10");
     const listCalls = call.mock.calls.filter(([, name]) => name === "user_playlist");
     expect(listCalls.map(([, , params]) => params.offset)).toEqual([0, 1]);
+  });
+
+  it("首项是普通自建歌单时，按归属和系统类型区分自建、收藏和红心", async () => {
+    const store = loggedInStore();
+    bodies.user_playlist = {
+      code: 200,
+      playlist: [
+        { id: 11, name: "我喜欢的音乐", specialType: 0, creator: profile, subscribed: true },
+        { id: 20, name: "收藏", creator: { userId: 2 }, subscribed: false },
+        { id: 12, name: "私密", userId: "1", privacy: 10 },
+        { ...playlist, name: "系统红心", specialType: "5" },
+      ],
+    };
+    await store.loadContent(1);
+    expect(store.ownPlaylists.map((pl) => pl.id)).toEqual(["11", "12"]);
+    expect(store.subscribedPlaylists.map((pl) => pl.id)).toEqual(["20"]);
+    expect(store.likedPlaylistId).toBe("10");
+  });
+
+  it("无红心歌单时保留首张自建歌单，新建、改名和删除无需等待列表刷新", async () => {
+    const store = loggedInStore();
+    bodies.user_playlist = { code: 200, playlist: [{ id: 11, name: "原歌单", creator: profile }] };
+    bodies.playlist_create = { code: 200, id: 12 };
+    bodies.playlist_name_update = { code: 200 };
+    bodies.playlist_delete = { code: 200 };
+    await store.loadContent(1);
+    await store.createPlaylist("新歌单", 10);
+    expect(store.likedPlaylistId).toBeNull();
+    expect(store.ownPlaylists.map((pl) => pl.name)).toEqual(["新歌单", "原歌单"]);
+    await store.updatePlaylist("12", { name: "改名" });
+    await store.deletePlaylist("11");
+    expect(store.ownPlaylists.map((pl) => pl.name)).toEqual(["改名"]);
+    expect(call.mock.calls.filter(([, name]) => name === "user_playlist")).toHaveLength(1);
   });
 
   it("收藏成功只更新本地歌单，写入前的读取不能覆盖结果", async () => {
